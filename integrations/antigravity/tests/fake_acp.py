@@ -3,11 +3,15 @@ import json
 import os
 import sys
 import threading
+import base64
+import uuid
 
 write_lock=threading.Lock()
 model="gemini-4-neon"
 effort="high"
 mode="default"
+session_cwd=None
+session_id=None
 bypass="--dangerously-skip-permissions" in sys.argv
 pending={}
 cancelled=threading.Event()
@@ -34,7 +38,7 @@ def prompt(request):
         if "HISTORY" in text:tool.update(name="mcp_codex-history_read_chat_history",title="Run mcp_codex-history_read_chat_history",kind="other",rawInput={"operation":"status","reference":"codex://threads/fixture?through=2464","toolSummary":"Check status of referenced codex thread"})
         choices=[{"optionId":"allow","kind":"allow_once","name":"Allow"},{"optionId":"deny","kind":"reject_once","name":"Deny"}]
         if "SCOPED" in text:choices.insert(1,{"optionId":"allow-always","kind":"allow_always","name":"Always allow"})
-        send({"id":900,"method":"session/request_permission","params":{"sessionId":"fixture-session", "toolCall":tool,"options":choices}})
+        send({"id":900,"method":"session/request_permission","params":{"sessionId":session_id, "toolCall":tool,"options":choices}})
         event.wait(60)
         outcome=pending.pop(900)[1].get("outcome",{})
         answer="allowed" if outcome.get("optionId")=="allow" else "denied"
@@ -44,6 +48,7 @@ def prompt(request):
     elif "ECHO_CONTEXT" in text:answer=request["params"]["prompt"][0]["text"]
     elif "ECHO_MODE" in text:answer=mode
     elif "ECHO_PERMISSIONS" in text:answer=json.dumps({"mode":mode,"skipPermissions":bypass,"pid":os.getpid()})
+    elif "ECHO_WORKSPACE" in text:answer=json.dumps({"processCwd":os.getcwd(),"sessionCwd":session_cwd,"pid":os.getpid()})
     elif "MODE_COMMAND" in text:answer="allowed"
     elif "ECHO_IMAGE" in text:
         import base64
@@ -56,11 +61,11 @@ def prompt(request):
             {"sessionUpdate":"tool_call","toolCallId":"fixture-read","title":"Read fixture","kind":"read","status":"in_progress","rawInput":{"path":"fixture.txt"}},
             {"sessionUpdate":"tool_call_update","toolCallId":"fixture-read","status":"completed","content":[{"type":"content","content":{"type":"text","text":"fixture contents"}}]},
             {"sessionUpdate":"plan","entries":[{"content":"Read fixture","status":"completed","priority":"medium"}]}]:
-            send({"method":"session/update","params":{"sessionId":"fixture-session","update":update}})
+            send({"method":"session/update","params":{"sessionId":session_id,"update":update}})
         answer="fixture progress done"
     else:answer=model+":"+effort
     if not cancelled.is_set():
-        send({"method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":answer}}}})
+        send({"method":"session/update","params":{"sessionId":session_id,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":answer}}}})
     send({"id":request["id"],"result":{"stopReason":"cancelled" if cancelled.is_set() else "end_turn"}})
 
 for line in sys.stdin:
@@ -71,7 +76,16 @@ for line in sys.stdin:
         continue
     method=r["method"]
     if method=="initialize":result={"protocolVersion":1,"agentCapabilities":{"loadSession":True,"promptCapabilities":{"image":True}}}
-    elif method in {"session/new","session/load"}:result={"sessionId":"fixture-session","configOptions":options()}
+    elif method in {"session/new","session/load"}:
+        # Real AGY retains the saved workspace when loading a session. Encode
+        # it in the fixture ID to model that across workers without disk state.
+        session_id=r["params"].get("sessionId") or "fixture-session:"+uuid.uuid4().hex+":"+base64.b64encode(r["params"]["cwd"].encode()).decode()
+        session_cwd=base64.b64decode(session_id.split(":",2)[2]).decode()
+        if "--workspace-map" in sys.argv:
+            from pathlib import Path
+            mapping=Path(sys.argv[sys.argv.index("--workspace-map")+1])
+            if mapping.exists():session_cwd=json.loads(mapping.read_text()).get(session_id,session_cwd)
+        result={"sessionId":session_id,"configOptions":options()}
     elif method=="session/set_config_option":
         if r["params"]["configId"]=="model":model=r["params"]["value"];effort="high"
         elif r["params"]["configId"]=="thought_level":effort=r["params"]["value"]

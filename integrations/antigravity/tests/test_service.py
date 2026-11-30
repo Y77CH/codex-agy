@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from codex_agy.errors import BridgeError
 from codex_agy.service import Service,request
@@ -43,6 +44,90 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(done["payload"]["status"],"completed")
         replay=await self.call("turn.start",turn)
         self.assertFalse(replay["created"])
+
+    async def test_native_workspace_move_preserves_the_same_session_and_history(self):
+        mapping=Path(self.tmp.name)/"workspace-map.json"
+        self.service.engine.command.extend(["--workspace-map",str(mapping)])
+        def migrate(native_id,old_cwd,new_cwd,*args):
+            mapping.write_text(json.dumps({native_id:new_cwd}))
+            return {"nativeSessionId":native_id,"from":old_cwd,"to":new_cwd}
+        migration=patch("codex_agy.engine.migrate_workspace",side_effect=migrate).start()
+        self.addCleanup(patch.stopall)
+        first=self.turn(text="ECHO_WORKSPACE")
+        await self.call("turn.start",first)
+        done=await self.until("turn",lambda e:e["kind"]=="turn.finished")
+        original=json.loads(done["payload"]["text"])
+        old=self.service.store.chat("chat")
+        worker=self.service.engine.sessions["chat"].acp
+        moved=Path(self.tmp.name)/"moved";moved.mkdir()
+        # Native host exports history before starting the next AGY turn.
+        await self.call("history.import",{"threadId":"chat","cwd":str(moved),"items":[]})
+        updated=self.service.store.chat("chat")
+        self.assertEqual(updated["native_id"],old["native_id"])
+        self.assertEqual(updated["delivered_seq"],old["delivered_seq"])
+        await self.call("turn.start",self.turn(tid="moved",cwd=str(moved),text="ECHO_WORKSPACE",permissionMode="auto"))
+        done=await self.until("moved",lambda e:e["kind"]=="turn.finished")
+        self.assertEqual(done["payload"]["status"],"completed")
+        actual=json.loads(done["payload"]["text"])
+        self.assertEqual(actual["processCwd"],str(moved.resolve()))
+        self.assertEqual(actual["sessionCwd"],str(moved.resolve()))
+        self.assertNotEqual(actual["pid"],original["pid"])
+        self.assertIsNotNone(worker.process.returncode)
+        moved_native=self.service.engine.sessions["chat"].native_id
+        self.assertEqual(moved_native,old["native_id"])
+        self.assertEqual(self.service.store.metadata("permission-mode:chat")["effectiveMode"],"auto")
+        replay=await self.call("turn.start",first)
+        self.assertFalse(replay["created"])
+        self.assertEqual(self.service.store.chat("chat")["cwd"],str(moved.resolve()))
+        with self.assertRaises(BridgeError):await self.call("turn.start",{**first,"cwd":str(moved)})
+        self.assertEqual(self.service.store.db.execute("SELECT count(*) FROM events WHERE kind='workspace.changed'").fetchone()[0],1)
+        await self.call("turn.start",self.turn(tid="context",cwd=str(moved),text="ECHO_CONTEXT"))
+        done=await self.until("context",lambda e:e["kind"]=="turn.finished")
+        self.assertIn('"messages": []',done["payload"]["text"])
+        await self.call("history.import",{"threadId":"chat","cwd":self.tmp.name,"items":[]})
+        self.assertEqual(self.service.store.chat("chat")["native_id"],old["native_id"])
+        await self.call("turn.start",self.turn(tid="returned",text="ECHO_WORKSPACE"))
+        done=await self.until("returned",lambda e:e["kind"]=="turn.finished")
+        self.assertEqual(json.loads(done["payload"]["text"])["sessionCwd"],str(Path(self.tmp.name).resolve()))
+        self.assertEqual(self.service.engine.sessions["chat"].native_id,old["native_id"])
+        self.assertEqual(migration.call_count,2)
+        self.assertEqual(migration.call_args_list[0].args[:3],(old["native_id"],old["cwd"],str(moved.resolve())))
+
+    async def test_workspace_migration_failure_does_not_dispatch_or_replace_session(self):
+        await self.call("turn.start",self.turn())
+        await self.until("turn",lambda e:e["kind"]=="turn.finished")
+        old=self.service.store.chat("chat")
+        moved=Path(self.tmp.name)/"moved";moved.mkdir()
+        with patch("codex_agy.engine.migrate_workspace",side_effect=BridgeError("workspace_version","Unsupported version")):
+            await self.call("turn.start",self.turn(tid="moved",cwd=str(moved)))
+            done=await self.until("moved",lambda e:e["kind"]=="turn.finished")
+        self.assertEqual(done["payload"]["status"],"failed")
+        self.assertEqual(self.service.store.chat("chat")["native_id"],old["native_id"])
+        self.assertEqual(self.service.store.chat("chat")["delivered_seq"],old["delivered_seq"])
+        self.assertEqual(self.service.store.metadata("native-workspace:chat"),old["cwd"])
+        self.assertFalse(self.service.engine.sessions["chat"].connected)
+
+    async def test_workspace_move_is_rejected_during_unsettled_work(self):
+        await self.call("turn.start",self.turn(text="WAIT_FOR_CANCEL"))
+        await self.until("turn",lambda e:e["kind"]=="turn.running")
+        old=self.service.store.chat("chat")
+        moved=Path(self.tmp.name)/"moved";moved.mkdir()
+        for method,params in [
+            ("history.import",{"threadId":"chat","cwd":str(moved),"items":[]}),
+            ("turn.start",self.turn(tid="new",cwd=str(moved))),
+        ]:
+            with self.assertRaises(BridgeError) as error:await self.call(method,params)
+            self.assertEqual(error.exception.code,"turn_unsettled")
+            self.assertEqual(self.service.store.chat("chat"),old)
+        await self.call("turn.cancel",{"turnId":"turn"})
+        await self.until("turn",lambda e:e["kind"]=="turn.finished")
+
+    async def test_history_only_chat_can_move_before_first_agy_turn(self):
+        await self.call("history.import",{"threadId":"chat","cwd":self.tmp.name,"items":[]})
+        moved=Path(self.tmp.name)/"moved";moved.mkdir()
+        await self.call("turn.start",self.turn(cwd=str(moved),text="ECHO_WORKSPACE"))
+        done=await self.until("turn",lambda e:e["kind"]=="turn.finished")
+        self.assertEqual(json.loads(done["payload"]["text"])["processCwd"],str(moved.resolve()))
 
     async def test_permission_reconnect_and_no_reexecution(self):
         await self.call("turn.start",self.turn(text="ASK_PERMISSION"))
@@ -263,7 +348,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.service.store.metadata("catalog-refreshed-at",time.time())
         await self.service.engine.maintain()
         self.assertNotIn("chat",self.service.engine.sessions)
-        self.assertEqual(self.service.store.chat("chat")["native_id"],"fixture-session")
+        self.assertTrue(self.service.store.chat("chat")["native_id"].startswith("fixture-session:"))
         await self.call("turn.start",self.turn(tid="next"))
         done=await self.until("next",lambda e:e["kind"]=="turn.finished")
         self.assertEqual(done["payload"]["status"],"completed")

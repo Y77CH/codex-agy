@@ -103,7 +103,7 @@ class Store:
             raise BridgeError("chat_missing", "The referenced chat has not been registered")
         return dict(row)
 
-    def register(self, chat_id, cwd, parent_id=None, side_chat=False, *, placeholder=False):
+    def register(self, chat_id, cwd, parent_id=None, side_chat=False, *, placeholder=False, workspace_update=False):
         if not isinstance(chat_id,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}",chat_id):
             raise BridgeError("chat_id", "Invalid chat identifier")
         path = Path(cwd).resolve(strict=True)
@@ -116,12 +116,24 @@ class Store:
             self.db.execute("UPDATE chats SET cwd=?,parent_id=?,side_chat=? WHERE id=?",(str(path),parent_id,int(side_chat),chat_id))
             self.metadata("placeholder:"+chat_id,False)
             old=self.db.execute("SELECT * FROM chats WHERE id=?",(chat_id,)).fetchone()
-        if old and old["cwd"] != str(path):
-            raise BridgeError("workspace_changed", "An existing engine session cannot silently move workspaces")
         if old and (old["parent_id"] != parent_id or bool(old["side_chat"]) != bool(side_chat)):
             raise BridgeError("lineage_changed", "Chat lineage is immutable")
         if parent_id:
             self.chat(parent_id)
+        if old and old["cwd"] != str(path):
+            if not workspace_update:
+                raise BridgeError("workspace_changed", "An existing engine session cannot silently move workspaces")
+            # Only the native host's current workspace may move an execution
+            # session. History lookups and placeholder registration cannot do so.
+            with self.transaction():
+                active=self.db.execute("SELECT id FROM turns WHERE chat_id=? AND status NOT IN ('completed','failed','interrupted')",(chat_id,)).fetchone()
+                if active:
+                    raise BridgeError("turn_unsettled", "The current AGY turn must settle before changing its workspace")
+                if old["native_id"] and not self.metadata("native-workspace:"+chat_id):
+                    self.metadata("native-workspace:"+chat_id,old["cwd"])
+                self.db.execute("UPDATE chats SET cwd=?,updated=? WHERE id=?",(str(path),time.time(),chat_id))
+                self.event(chat_id,None,"workspace:"+secrets.token_hex(16),"workspace.changed",
+                           {"from":old["cwd"],"to":str(path),"nativeSessionId":old["native_id"]})
         self.db.execute("INSERT OR IGNORE INTO chats(id,cwd,parent_id,side_chat,updated) VALUES (?,?,?,?,?)",
                         (chat_id, str(path), parent_id, int(side_chat), time.time()))
         if placeholder and not old:self.metadata("placeholder:"+chat_id,True)
@@ -129,6 +141,7 @@ class Store:
 
     def bind_session(self, chat_id, native_id):
         self.db.execute("UPDATE chats SET native_id=?,updated=? WHERE id=?", (native_id,time.time(),chat_id))
+        if native_id:self.metadata("native-workspace:"+chat_id,self.chat(chat_id)["cwd"])
 
     def event(self, chat_id, turn_id, key, kind, payload):
         encoded = canonical(payload)

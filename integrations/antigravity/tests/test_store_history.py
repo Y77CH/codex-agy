@@ -131,6 +131,19 @@ class DurableStateTests(unittest.TestCase):
         p=Path(self.tmp.name)/"other";p.mkdir()
         with self.assertRaises(BridgeError):self.store.register("chat",p)
 
+    def test_workspace_update_preserves_lineage_and_blocks_uncertain_turns(self):
+        p=Path(self.tmp.name)/"other";p.mkdir()
+        old=self.store.chat("chat")
+        with self.assertRaises(BridgeError):
+            self.store.register("chat",p,parent_id="chat",side_chat=True,workspace_update=True)
+        self.assertEqual(self.store.chat("chat"),old)
+        self.store.begin({"threadId":"chat","turnId":"pending","model":"agy-gemini-neon"})
+        self.store.transition("pending","uncertain")
+        with self.assertRaises(BridgeError) as error:
+            self.store.register("chat",p,workspace_update=True)
+        self.assertEqual(error.exception.code,"turn_unsettled")
+        self.assertEqual(self.store.chat("chat"),old)
+
     def test_invalid_reference(self):
         for value in ["file:///etc/passwd","codex://threads/../secrets","codex://threads/chat?through=-1","codex://threads/chat?bad"]:
             with self.assertRaises(BridgeError):resolve(value)

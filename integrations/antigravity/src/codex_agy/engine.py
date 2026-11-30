@@ -11,6 +11,7 @@ import uuid
 
 from .acp import ACP
 from .errors import BridgeError
+from .workspace import migrate_workspace
 from .history import REFERENCE, handoff, import_items, resolve
 from .permissions import history_read_choice
 
@@ -38,16 +39,25 @@ class Session:
         self.connected=False
 
     async def connect(self, *, catalog=False, bypass=False):
-        if self.connected and self.acp and self.acp.process.returncode is None and not self.acp.reader.done() and self.bypass_permissions==bypass:return
+        chat=self.engine.store.chat(self.chat_id)
+        if self.connected and self.acp and self.acp.process.returncode is None and not self.acp.reader.done() and self.bypass_permissions==bypass and self.acp.cwd==chat["cwd"] and self.native_id==chat["native_id"]:return
         self.connected=False
         if self.acp:await self.acp.close()
-        chat=self.engine.store.chat(self.chat_id)
         # The flag belongs to this chat's ACP worker. Switching out of Full
         # access must replace the process before loading its existing session.
+        # A native workspace move also replaces the worker. Preserve the same
+        # AGY session ID and history cursor across the move.
         command=[*self.engine.command,*( ["--dangerously-skip-permissions"] if bypass else [] )]
         self.acp=ACP(command,chat["cwd"],self.notification,self.permission)
         self.bypass_permissions=bypass
         await self.acp.start()
+        previous=self.engine.store.metadata("native-workspace:"+self.chat_id)
+        if chat["native_id"] and previous and previous!=chat["cwd"]:
+            migration=migrate_workspace(chat["native_id"],previous,chat["cwd"],
+                self.engine.store.directory/"workspace-backups",self.acp.capabilities.get("agentInfo",{}).get("version"))
+            with self.engine.store.transaction():
+                self.engine.store.metadata("native-workspace:"+self.chat_id,chat["cwd"])
+                self.engine.store.event(self.chat_id,None,"workspace-migrated:"+str(time.time_ns()),"workspace.nativeMigrated",migration)
         mcp=[] if catalog else [{"name":"codex-history","command":sys.executable,
                 "args":["-m","codex_agy","mcp","--socket",str(self.engine.socket_path),"--owner",self.chat_id],
                 "env":[{"name":"PYTHONPATH","value":str(Path(__file__).resolve().parent.parent)}]}]
@@ -280,11 +290,16 @@ class Engine:
         if request.get("mode","default") not in {"default","plan"}:
             raise BridgeError("execution_mode", "Unsupported execution mode; no request was dispatched")
         chat_id=request["threadId"]
+        # Reconnecting an old turn must not move the chat back to that turn's
+        # workspace or re-import its history. begin still checks the exact hash.
+        if self.store.db.execute("SELECT 1 FROM turns WHERE id=?",(request["turnId"],)).fetchone():
+            record,created=self.store.begin(request)
+            return {"turnId":record["id"],"status":record["status"],"created":created}
         if parent:=request.get("parentId"):
             if not self.store.db.execute("SELECT 1 FROM chats WHERE id=?",(parent,)).fetchone():
                 self.store.register(parent,request["cwd"],placeholder=True)
                 import_items(self.store,parent,request.get("history",[]))
-        self.store.register(chat_id,request["cwd"],request.get("parentId"),request.get("sideChat",False))
+        self.store.register(chat_id,request["cwd"],request.get("parentId"),request.get("sideChat",False),workspace_update=True)
         import_items(self.store,chat_id,request.get("history",[]))
         refs=self.store.metadata("references:"+chat_id) or []
         for block in request.get("input",[]):

@@ -32,7 +32,7 @@ async def main(binary):
     def save():evidence.write_text(json.dumps(report,indent=2)+"\n")
     def passed(name,**extra):report["cases"].append({"name":name,"passed":True,**extra});save();print(name,flush=True)
     with tempfile.TemporaryDirectory(prefix="cagy-release-",dir="/tmp") as temporary:
-        workspace=Path(temporary)/"workspace";workspace.mkdir()
+        workspace=Path(temporary).resolve()/"workspace";workspace.mkdir()
         marker="NATIVE_AGY_"+uuid.uuid4().hex
         fixture=workspace/"verification-marker.txt";fixture.write_text(marker)
         bridge=ObservedService(Path(temporary)/"bridge",[agy,"acp","--stdio"])
@@ -129,6 +129,26 @@ async def main(binary):
             assert len({s["nativeSessionId"] for s in snapshots})==1,snapshots
             assert snapshots[1]["pid"]!=snapshots[2]["pid"]!=snapshots[3]["pid"],snapshots
             passed("Real Full access downgrade preserves AGY history and restores native command approval")
+            moved=Path(temporary).resolve()/"moved-workspace";moved.mkdir()
+            before=bridge.store.chat(tid)
+            previous_pid=bridge.engine.sessions[tid].acp.process.pid
+            answer,_=await turn(tid,
+                "This is a disposable workspace-move check. Run exactly `pwd` once. Reply with the marker from our earlier messages, then the command's output on a new line. Do not edit files or run other commands.",
+                "agy-gemini-neon","low",native_options={"cwd":str(moved),"approvalPolicy":"on-request","approvalsReviewer":"user","sandboxPolicy":{"type":"workspaceWrite"}},allowed_command="pwd")
+            assert marker in answer and str(moved) in answer,answer
+            session=bridge.engine.sessions[tid]
+            assert session.native_id==before["native_id"]
+            assert session.acp.process.pid!=previous_pid
+            assert session.acp.cwd==str(moved)
+            assert bridge.store.chat(tid)["cwd"]==str(moved)
+            completed_tools=[json.loads(r[0]) for r in bridge.store.db.execute("SELECT payload FROM events WHERE chat_id=? AND kind='tool_call_update'",(tid,))]
+            assert any(str(moved) in json.dumps(tool.get("content",[])) and tool.get("status")=="completed" for tool in completed_tools),completed_tools
+            passed("Real workspace move preserves the same AGY session and conversation history",cwd=str(moved),nativeSessionId=session.native_id)
+            answer,_=await turn(tid,"Run exactly `pwd` once. Reply with the earlier marker, then the command output on a new line. Do not edit files or run other commands.",
+                "agy-gemini-neon","low",native_options={"cwd":str(workspace)},allowed_command="pwd")
+            assert marker in answer and str(workspace) in answer,answer
+            assert bridge.engine.sessions[tid].native_id==before["native_id"]
+            passed("Returning to the original workspace preserves the same AGY session")
             report["passed"]=True
         except BaseException as error:
             report["error"]=repr(error);save();raise

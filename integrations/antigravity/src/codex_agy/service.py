@@ -59,7 +59,7 @@ class Service:
             if parent:=params.get("parentId"):
                 if not self.store.db.execute("SELECT 1 FROM chats WHERE id=?",(parent,)).fetchone():
                     self.store.register(parent,params["cwd"],placeholder=True)
-            self.store.register(params["threadId"],params["cwd"],params.get("parentId"),params.get("sideChat",False))
+            self.store.register(params["threadId"],params["cwd"],params.get("parentId"),params.get("sideChat",False),workspace_update=True)
             import_items(self.store,params["threadId"],params.get("items",[]))
             return {"accepted":True}
         if method=="history.read":

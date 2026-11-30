@@ -7,13 +7,15 @@ There is no Codex submodule, generated source patch, or duplicate Rust module.
 
 **Known desktop limitation:** the installed desktop can reject native-tool
 connections from the custom runtime with `missing-code-signing-identity`.
-This can affect browser access and task-workspace creation. The integration does
+This can affect browser access from the custom model host. Local Work's separate
+executor is now explicitly routed to the bundled CLI; desktop acceptance after
+restart is still required for task-workspace creation. The integration does
 not disable or modify the app's signing checks. Automated engine tests do not
 establish compatibility with these native desktop services.
 
 This project adds Gemini Neon and Carbon to native Codex chats through a separately installed Codex host build and a local Antigravity service. ChatGPT's desktop and mobile clients are unchanged. The bundled Codex CLI and normal terminal `codex` executable are not replaced. Agent Companion and DSH are independent projects and are not modified.
 
-The host implementation passes 53 Python tests, two Rust catalog tests, two configuration-routing unit tests, 37 native protocol scenarios, and 12 scenarios against real AGY and GPT engines. An additional backend check verifies all three permission presets and a Full access downgrade against real AGY. Release packaging verifies the exact executable and runtime against the native and live-engine results. Desktop/mobile acceptance still requires restarting the app onto the installed host and checking the native UI; automated reports do not establish that result. See local `artifacts/` for observed results, including exact disposable chat IDs and cleanup checks; those reports are excluded from Git.
+The host implementation passes 58 Python tests, two Rust catalog tests, two configuration-routing unit tests, 37 native protocol scenarios, and 12 scenarios against real AGY and GPT engines. An additional backend check verifies all three permission presets and a Full access downgrade against real AGY. Release packaging verifies the exact executable and runtime against the native and live-engine results. Desktop/mobile acceptance still requires restarting the app onto the installed host and checking the native UI; automated reports do not establish that result. See local `artifacts/` for observed results, including exact disposable chat IDs and cleanup checks; those reports are excluded from Git.
 
 ## Ownership and source boundary
 
@@ -134,6 +136,17 @@ python3 scripts/manage.py activate
 ```
 
 Installation uses `~/.local/share/codex-agy/releases/BUILD_ID`, an atomic `current` symlink, and `~/.local/bin/codex-agy`. The service runs under a user launch agent. Desktop activation uses the app's existing `CODEX_CLI_PATH` override. Already running app processes must be restarted when their work is settled. For an upgrade that enables history preauthorization, `python3 scripts/approve_pending_history.py` applies that policy to matching pending history cards from the older service without restarting work; it does not approve any other tool. No original terminal command, app bundle, or GPT provider setting is overwritten.
+
+Activation also sets the app's dedicated `CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH` to
+the unchanged bundled CLI. Without that separate setting, the desktop inherits
+the custom model-host override for its Local Work executor too. Workspace
+preparation then crosses a native service boundary that checks executable signing
+identity. Model turns remain on the AGY-capable host; the separate executor uses
+the app's original implementation and permissions. Activation refuses an
+unrelated existing executor override, records the prior value, and restores both
+routes on failure or rollback. Login restoration preserves a later user edit.
+Changing this setting requires restarting the desktop; a healthy model chat does
+not prove that the separate executor has switched.
 
 ```sh
 python3 scripts/manage.py status

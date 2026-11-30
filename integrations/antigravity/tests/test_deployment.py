@@ -24,12 +24,12 @@ class DeploymentTests(unittest.TestCase):
         patch.object(manage,"INSTALL_ROOT",self.root).start()
         patch.object(manage,"PLIST",self.plist).start()
         patch.object(Path,"home",return_value=self.home).start()
-        self.calls=[];self.override=""
+        self.calls=[];self.overrides={}
         def run(*args,**kwargs):
             self.calls.append(args)
-            if args[:2]==("launchctl","getenv"):return SimpleNamespace(stdout=self.override,returncode=0)
-            if args[:2]==("launchctl","setenv"):self.override=args[3]
-            if args[:2]==("launchctl","unsetenv"):self.override=""
+            if args[:2]==("launchctl","getenv"):return SimpleNamespace(stdout=self.overrides.get(args[2],""),returncode=0)
+            if args[:2]==("launchctl","setenv"):self.overrides[args[2]]=args[3]
+            if args[:2]==("launchctl","unsetenv"):self.overrides.pop(args[2],None)
             return SimpleNamespace(stdout="codex-cli 0.171.0-alpha.13.2\n",returncode=0)
         patch.object(manage,"run",side_effect=run).start()
         self.release=self.root/"releases/release";self.release.mkdir(parents=True)
@@ -41,6 +41,46 @@ class DeploymentTests(unittest.TestCase):
         (self.root/"current").symlink_to(self.release)
         self.config={"python":"/fixture/python","stockCli":"/fixture/codex","agy":"/fixture/agy"}
         manage.write_json(self.root/"installation.json",self.config)
+
+    @property
+    def override(self):return self.overrides.get("CODEX_CLI_PATH","")
+
+    @override.setter
+    def override(self,value):self.overrides["CODEX_CLI_PATH"]=value
+
+    def test_activation_splits_model_host_and_signed_local_executor(self):
+        with patch.object(manage,"rpc",return_value={"protocol":1}):
+            manage.activate(SimpleNamespace())
+        self.assertEqual(self.override,str(self.home/".local/bin/codex-agy"))
+        self.assertEqual(self.overrides[manage.EXECUTOR_OVERRIDE],self.config["stockCli"])
+        self.assertEqual(manage.settings()["previousExecutorOverride"],"")
+        self.assertEqual(manage.settings()["managedExecutorCli"],self.config["stockCli"])
+
+    def test_unmanaged_executor_is_rejected_before_stopping_service(self):
+        self.overrides[manage.EXECUTOR_OVERRIDE]="/other/executor"
+        with self.assertRaises(RuntimeError):manage.activate(SimpleNamespace())
+        self.assertEqual(self.overrides[manage.EXECUTOR_OVERRIDE],"/other/executor")
+        self.assertFalse(any(c[:2]==("launchctl","bootout") for c in self.calls))
+        self.assertEqual(manage.settings(),self.config)
+
+    def test_partial_environment_activation_restores_both_routes(self):
+        original_run=manage.run
+        def run(*args,**kwargs):
+            if args[:3]==("launchctl","setenv","CODEX_CLI_PATH") and kwargs.get("check",True):
+                raise RuntimeError("fixture launchctl failed")
+            return original_run(*args,**kwargs)
+        with patch.object(manage,"rpc",return_value={"protocol":1}),patch.object(manage,"run",side_effect=run):
+            with self.assertRaises(RuntimeError):manage.activate(SimpleNamespace())
+        self.assertEqual(self.overrides,{})
+        self.assertEqual(manage.settings(),self.config)
+
+    def test_rollback_restores_executor_baseline_without_overwriting_later_edits(self):
+        for current,previous,expected in [("/fixture/codex","",""),("/fixture/codex","/fixture/codex","/fixture/codex"),("/other/executor","","/other/executor")]:
+            with self.subTest(current=current,previous=previous):
+                manage.write_json(self.root/"installation.json",{**self.config,"managedExecutorCli":"/fixture/codex","previousExecutorOverride":previous})
+                self.overrides[manage.EXECUTOR_OVERRIDE]=current
+                manage.rollback(SimpleNamespace())
+                self.assertEqual(self.overrides.get(manage.EXECUTOR_OVERRIDE,""),expected)
 
     def test_failed_service_catalog_restores_previous_activation(self):
         old=plistlib.dumps({"Label":manage.LABEL,"ProgramArguments":[str(self.root/"old-launcher")]})

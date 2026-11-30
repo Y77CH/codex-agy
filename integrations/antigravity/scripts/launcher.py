@@ -26,6 +26,14 @@ def main():
     if sys.argv[1:]==["--serve"]:
         if settings.get("desktopActivated"):
             subprocess.run(["launchctl","setenv","CODEX_CLI_PATH",str(Path.home()/".local/bin/codex-agy")],check=True)
+            # Reestablish the dedicated executor setting at login only after
+            # activation took ownership, without replacing a user's later edit.
+            executor=settings.get("managedExecutorCli")
+            if executor:
+                key="CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH"
+                current=subprocess.run(["launchctl","getenv",key],capture_output=True,text=True).stdout.strip()
+                if not current or current==executor:
+                    subprocess.run(["launchctl","setenv",key,executor],check=True)
         sys.path.insert(0,str(release/"lib"))
         import asyncio
         from codex_agy.service import serve

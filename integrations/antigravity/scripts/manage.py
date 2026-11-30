@@ -18,6 +18,7 @@ INSTALL_ROOT=Path.home()/".local/share/codex-agy"
 LABEL="local.codex-agy.bridge"
 PLIST=Path.home()/"Library/LaunchAgents"/(LABEL+".plist")
 DEFAULT_STOCK="/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+EXECUTOR_OVERRIDE="CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH"
 
 def run(*args,check=True):
     return subprocess.run(args,capture_output=True,text=True,check=check)
@@ -104,9 +105,12 @@ def install(args):
 def _activate(args):
     ensure_idle();config=settings();release=(INSTALL_ROOT/"current").resolve(strict=True);validate_release(release)
     override=run("launchctl","getenv","CODEX_CLI_PATH",check=False).stdout.strip()
+    executor_override=run("launchctl","getenv",EXECUTOR_OVERRIDE,check=False).stdout.strip()
     managed=str(Path.home()/".local/bin/codex-agy")
     if override and override!=managed:raise RuntimeError("An existing unmanaged CODEX_CLI_PATH override is active; it was not overwritten")
+    if executor_override and executor_override!=config["stockCli"]:raise RuntimeError("An existing unmanaged Local Work executor override is active; it was not overwritten")
     if "previousDesktopOverride" not in config:config["previousDesktopOverride"]=override
+    if "previousExecutorOverride" not in config:config["previousExecutorOverride"]=executor_override
     state=INSTALL_ROOT/"state";state.mkdir(mode=0o700,exist_ok=True)
     logs=INSTALL_ROOT/"logs";logs.mkdir(mode=0o700,exist_ok=True)
     log=logs/"service.log";log.touch(mode=0o600,exist_ok=True);log.chmod(0o600)
@@ -127,17 +131,24 @@ def _activate(args):
         except (OSError,ValueError):time.sleep(0.1)
     else:raise RuntimeError("Bridge service did not become healthy; desktop override was not changed")
     catalog=rpc("catalog",{"refresh":True},timeout=120)
+    # Local Work infrastructure does not run model turns. Keep that role on the
+    # app's unchanged, signed executor rather than inheriting our model host.
+    run("launchctl","setenv",EXECUTOR_OVERRIDE,config["stockCli"])
     run("launchctl","setenv","CODEX_CLI_PATH",managed)
+    config["managedExecutorCli"]=config["stockCli"]
     config["desktopActivated"]=True;write_json(INSTALL_ROOT/"installation.json",config)
-    print(json.dumps({"desktopOverride":managed,"models":catalog,"restartRequired":True}))
+    print(json.dumps({"desktopOverride":managed,"localWorkExecutor":config["stockCli"],"models":catalog,"restartRequired":True}))
 
 def activate(args):
     """A failed startup restores the previous launch agent and desktop override."""
     old_plist=PLIST.read_bytes() if PLIST.exists() else None
     old_settings=settings()
     old_override=run("launchctl","getenv","CODEX_CLI_PATH",check=False).stdout.strip()
+    old_executor_override=run("launchctl","getenv",EXECUTOR_OVERRIDE,check=False).stdout.strip()
     if old_override and old_override!=str(Path.home()/".local/bin/codex-agy"):
         raise RuntimeError("An unmanaged desktop override is active; it was not changed")
+    if old_executor_override and old_executor_override!=old_settings["stockCli"]:
+        raise RuntimeError("An unmanaged Local Work executor override is active; it was not changed")
     if old_plist:
         old=plistlib.loads(old_plist)
         if old.get("Label")!=LABEL or str(INSTALL_ROOT) not in str(old):
@@ -151,6 +162,8 @@ def activate(args):
         else:PLIST.unlink(missing_ok=True)
         if old_override:run("launchctl","setenv","CODEX_CLI_PATH",old_override,check=False)
         else:run("launchctl","unsetenv","CODEX_CLI_PATH",check=False)
+        if old_executor_override:run("launchctl","setenv",EXECUTOR_OVERRIDE,old_executor_override,check=False)
+        else:run("launchctl","unsetenv",EXECUTOR_OVERRIDE,check=False)
         write_json(INSTALL_ROOT/"installation.json",old_settings)
         raise
 
@@ -177,6 +190,10 @@ def rollback(args):
     if current==managed:
         if config.get("previousDesktopOverride"):run("launchctl","setenv","CODEX_CLI_PATH",config["previousDesktopOverride"])
         else:run("launchctl","unsetenv","CODEX_CLI_PATH")
+    executor=run("launchctl","getenv",EXECUTOR_OVERRIDE,check=False).stdout.strip()
+    if config.get("managedExecutorCli") and executor==config["managedExecutorCli"]:
+        if config.get("previousExecutorOverride"):run("launchctl","setenv",EXECUTOR_OVERRIDE,config["previousExecutorOverride"])
+        else:run("launchctl","unsetenv",EXECUTOR_OVERRIDE)
     run("launchctl","bootout",f"gui/{os.getuid()}",str(PLIST),check=False)
     PLIST.unlink(missing_ok=True)
     config["desktopActivated"]=False;write_json(INSTALL_ROOT/"installation.json",config)
@@ -189,7 +206,8 @@ def main():
     args=parser.parse_args()
     if args.command=="status":
         print(json.dumps({"installation":settings() if (INSTALL_ROOT/"installation.json").exists() else None,
-            "desktopOverride":run("launchctl","getenv","CODEX_CLI_PATH",check=False).stdout.strip()},indent=2))
+            "desktopOverride":run("launchctl","getenv","CODEX_CLI_PATH",check=False).stdout.strip(),
+            "localWorkExecutorOverride":run("launchctl","getenv",EXECUTOR_OVERRIDE,check=False).stdout.strip()},indent=2))
     else:
         with maintenance():globals()[args.command](args)
 

@@ -27,6 +27,10 @@ async def main():
         (ROOT/"artifacts/installed-validation.json").write_text(json.dumps(report,indent=2)+"\n")
     def passed(name):
         report["cases"].append(name);save();print(name,flush=True)
+    executor_override=subprocess.check_output(["launchctl","getenv","CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH"],text=True).strip()
+    assert executor_override==settings["stockCli"]==settings["managedExecutorCli"]
+    report["localWorkExecutorOverride"]=executor_override
+    passed("Installed settings reserve Local Work execution for the bundled CLI")
     with tempfile.TemporaryDirectory(prefix="cagy-installed-",dir="/tmp") as workspace:
         app=AppServer([str(wrapper),"app-server"],human_approval=True)
         try:

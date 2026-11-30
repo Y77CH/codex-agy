@@ -98,6 +98,15 @@ python3 scripts/validate_live_host.py --binary ../../codex-rs/target/release/cod
 
 Packaging requires successful native protocol and live-engine reports for the exact executable SHA-256 and runtime fingerprint, with test-chat cleanup complete. Desktop/mobile acceptance follows activation; these reports do not substitute for testing the app UI.
 
+The fork's GitHub Actions workflow runs the bridge fixture tests on Linux/macOS
+with Python 3.11/3.13, plus upstream's Rust formatting check. Upstream's broader
+blocking/postmerge workflows retain their original automatic triggers. Some
+require organization runners or CI services unavailable to this fork, and the
+initial upstream installer fixture also fails on the hosted Linux image. The
+full upstream suite is not claimed as passing. The native build and real-engine release checks above
+remain local release requirements; the lightweight hosted workflow does not
+replace them.
+
 Release acceptance includes:
 
 1. Unified model catalogs preserve the original GPT models, with both AGY profiles and truthful efforts.

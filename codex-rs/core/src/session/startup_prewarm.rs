@@ -214,7 +214,15 @@ impl Session {
     pub(crate) async fn schedule_startup_prewarm(self: &Arc<Self>, input: PrewarmInput) {
         let websocket_connect_timeout = self.provider().await.websocket_connect_timeout();
         let mut state = self.state.lock().await;
-        if state.shutting_down || crate::agy::is_model(state.session_configuration.step_settings.collaboration_mode.model()) {
+        if state.shutting_down
+            || crate::agy::is_model(
+                state
+                    .session_configuration
+                    .step_settings
+                    .collaboration_mode
+                    .model(),
+            )
+        {
             return;
         }
         // Publish the warmup before another turn can be admitted. No network work

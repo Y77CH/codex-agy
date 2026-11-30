@@ -584,7 +584,9 @@ impl ModelsManager for OpenAiModelsManager {
                 error!("failed to refresh available models: {err}");
             }
             let state = self.remote_models.read().await;
-            crate::agy_catalog::merge_with_origins(state.model_catalog(self.models_for_entry(&state.entry)))
+            crate::agy_catalog::merge_with_origins(
+                state.model_catalog(self.models_for_entry(&state.entry)),
+            )
         })
     }
 
@@ -1073,14 +1075,16 @@ impl ModelsManager for StaticModelsManager {
         _http_client_factory: HttpClientFactory,
     ) -> ModelsManagerFuture<'_, Vec<CatalogModel>> {
         Box::pin(async move {
-            crate::agy_catalog::merge_with_origins(self.remote_models
-                .iter()
-                .cloned()
-                .map(|model| CatalogModel {
-                    model: model.into(),
-                    origin: self.origin,
-                })
-                .collect())
+            crate::agy_catalog::merge_with_origins(
+                self.remote_models
+                    .iter()
+                    .cloned()
+                    .map(|model| CatalogModel {
+                        model: model.into(),
+                        origin: self.origin,
+                    })
+                    .collect(),
+            )
         })
     }
     #[tracing::instrument(skip_all, fields(model = model))]
@@ -1242,8 +1246,14 @@ fn construct_model_info(
     remote: Option<CatalogModel>,
     config: &ModelsManagerConfig,
 ) -> CatalogModel {
-    let remote = crate::agy_catalog::models().into_iter().find(|m|m.slug==model)
-        .map(|model|CatalogModel {model:model.into(),origin:ModelOrigin::ExplicitConfig}).or(remote);
+    let remote = crate::agy_catalog::models()
+        .into_iter()
+        .find(|m| m.slug == model)
+        .map(|model| CatalogModel {
+            model: model.into(),
+            origin: ModelOrigin::ExplicitConfig,
+        })
+        .or(remote);
     let mut resolved = remote.unwrap_or_else(|| CatalogModel {
         model: model_info::model_info_from_slug(model).into(),
         origin: ModelOrigin::Synthetic,

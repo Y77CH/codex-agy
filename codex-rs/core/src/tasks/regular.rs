@@ -91,9 +91,13 @@ impl SessionTask for RegularTask {
                 return SessionStartupPrewarmResolution::Cancelled;
             }
             if crate::agy::is_model(&ctx.model_info().slug) {
-                SessionStartupPrewarmResolution::Unavailable {status:"external_engine",prewarm_duration:None}
+                SessionStartupPrewarmResolution::Unavailable {
+                    status: "external_engine",
+                    prewarm_duration: None,
+                }
             } else {
-                sess.consume_startup_prewarm_for_regular_turn(&cancellation_token).await
+                sess.consume_startup_prewarm_for_regular_turn(&cancellation_token)
+                    .await
             }
         }
         .instrument(trace_span!("regular_task.prepare_run_turn"))

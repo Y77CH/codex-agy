@@ -1,7 +1,9 @@
 //! Opt-in external engine catalog. Never changes a GPT provider or its cache.
-use codex_protocol::openai_models::{
-    InputModality, ModelInfo, ModelVisibility, ReasoningEffort, ReasoningEffortPreset,
-};
+use codex_protocol::openai_models::InputModality;
+use codex_protocol::openai_models::ModelInfo;
+use codex_protocol::openai_models::ModelVisibility;
+use codex_protocol::openai_models::ReasoningEffort;
+use codex_protocol::openai_models::ReasoningEffortPreset;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

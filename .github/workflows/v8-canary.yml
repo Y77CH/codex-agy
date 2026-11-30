@@ -4,10 +4,11 @@ name: v8-canary
 # postmerge-ci, and GitHub cannot share a path filter between pull_request and
 # workflow_call. v8_canary_changes.py is the single source of truth instead;
 # unrelated events run only the cheap metadata job below.
+# Automatic GitHub Actions are disabled for this fork at the owner's request.
 on:
   workflow_call:
-  pull_request: {}
   workflow_dispatch:
+
 
 concurrency:
   group: ${{ github.workflow }}::${{ github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}

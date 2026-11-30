@@ -98,14 +98,14 @@ python3 scripts/validate_live_host.py --binary ../../codex-rs/target/release/cod
 
 Packaging requires successful native protocol and live-engine reports for the exact executable SHA-256 and runtime fingerprint, with test-chat cleanup complete. Desktop/mobile acceptance follows activation; these reports do not substitute for testing the app UI.
 
-The fork's GitHub Actions workflow runs the bridge fixture tests on Linux/macOS
-with Python 3.11/3.13, plus upstream's Rust formatting check. Upstream's broader
-blocking/postmerge workflows retain their original automatic triggers. Some
-require organization runners or CI services unavailable to this fork, and the
-initial upstream installer fixture also fails on the hosted Linux image. The
-full upstream suite is not claimed as passing. The native build and real-engine release checks above
-remain local release requirements; the lightweight hosted workflow does not
-replace them.
+Automatic build/test CI triggers are disabled at the repository owner's
+request. The Antigravity, blocking, postmerge, full Rust CI and V8 canary workflows
+retain manual/reusable entry points; pushes and pull requests no longer launch
+those test suites automatically. Release and issue workflows are unchanged.
+The Antigravity workflow can be run manually for Linux/macOS fixture tests and
+Rust formatting. Upstream's broader workflows require additional runners and
+CI services; they are not claimed as passing. Local native build, real-engine
+validation and disposable-chat cleanup remain release requirements.
 
 Release acceptance includes:
 

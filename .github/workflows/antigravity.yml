@@ -1,17 +1,8 @@
 name: Antigravity bridge
 
+# Automatic GitHub Actions are disabled for this fork at the owner's request.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "integrations/antigravity/**"
-      - "codex-rs/**"
-      - ".github/workflows/antigravity.yml"
-  pull_request:
-    paths:
-      - "integrations/antigravity/**"
-      - "codex-rs/**"
-      - ".github/workflows/antigravity.yml"
 
 permissions:
   contents: read

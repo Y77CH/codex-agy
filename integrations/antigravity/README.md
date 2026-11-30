@@ -13,7 +13,7 @@ establish compatibility with these native desktop services.
 
 This project adds Gemini Neon and Carbon to native Codex chats through a separately installed Codex host build and a local Antigravity service. ChatGPT's desktop and mobile clients are unchanged. The bundled Codex CLI and normal terminal `codex` executable are not replaced. Agent Companion and DSH are independent projects and are not modified.
 
-The host implementation passes 53 Python tests, two Rust catalog tests, 35 native protocol scenarios, and 12 scenarios against real AGY and GPT engines. An additional backend check verifies all three permission presets and a Full access downgrade against real AGY. Release packaging verifies the exact executable and runtime against the native and live-engine results. Desktop/mobile acceptance still requires restarting the app onto the installed host and checking the native UI; automated reports do not establish that result. See local `artifacts/` for observed results, including exact disposable chat IDs and cleanup checks; those reports are excluded from Git.
+The host implementation passes 53 Python tests, two Rust catalog tests, two configuration-routing unit tests, 37 native protocol scenarios, and 12 scenarios against real AGY and GPT engines. An additional backend check verifies all three permission presets and a Full access downgrade against real AGY. Release packaging verifies the exact executable and runtime against the native and live-engine results. Desktop/mobile acceptance still requires restarting the app onto the installed host and checking the native UI; automated reports do not establish that result. See local `artifacts/` for observed results, including exact disposable chat IDs and cleanup checks; those reports are excluded from Git.
 
 ## Ownership and source boundary
 
@@ -70,7 +70,9 @@ Clone normally:
 
 ```sh
 git clone https://github.com/Y77CH/codex-agy.git
-cd codex-agy/integrations/antigravity
+cd codex-agy
+git remote add upstream https://github.com/openai/codex.git
+cd integrations/antigravity
 ```
 
 Python 3.11+ is required, with no runtime package dependencies. Install the pinned
@@ -151,6 +153,11 @@ This fixes configuration persistence; it does not grant an unsigned runtime
 access to signed desktop services. Restarting alone does not resolve that issue.
 
 ## Updating from upstream
+
+`main` is the maintained integration branch, based on the upstream release
+matching the supported desktop. `upstream-main` preserves the pristine upstream
+tip present when this fork was created; it is a snapshot, not an automatically
+updated mirror. The full upstream history is retained.
 
 Keep `upstream` pointed at `https://github.com/openai/codex.git` and `origin` at
 this fork. Start an upgrade branch from the maintained fork branch, fetch upstream

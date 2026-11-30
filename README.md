@@ -1,3 +1,16 @@
+# Codex AGY
+
+Codex source fork with native Antigravity Gemini routing. The original Codex
+source lives at this repository's root; changes are ordinary commits, with no
+Codex submodule or patch application step.
+
+See [integration documentation](integrations/antigravity/README.md) for the
+build, permissions, installation, upstream update procedure, and known desktop
+compatibility limits. The desktop native-tool signing issue is still under
+investigation; successful model routing is not full desktop compatibility.
+
+---
+
 <p align="center"><strong>Codex CLI</strong> is a coding agent from OpenAI that runs locally on your computer.
 <p align="center">
   <img src="https://github.com/openai/codex/blob/main/.github/codex-cli-splash.png" alt="Codex CLI splash" width="80%" />

@@ -1357,6 +1357,9 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
     if turn_context.config.update_plan_enabled {
         registry.add(PlanHandler);
     }
+    if crate::agy::enabled() {
+        registry.add(crate::agy::HistoryTool);
+    }
 
     if features.enabled(Feature::DeferredExecutor) {
         registry.add(

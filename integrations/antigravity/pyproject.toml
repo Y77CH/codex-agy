@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codex-agy-bridge"
+version = "1.0.0"
+description = "Independent Antigravity execution and history compatibility service for Codex"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+codex-agy-bridge = "codex_agy.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,3 +1,4 @@
+mod agy_catalog;
 pub mod cache;
 mod catalog;
 pub mod collaboration_mode_presets;

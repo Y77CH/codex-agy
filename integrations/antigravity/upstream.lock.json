@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/openai/codex.git",
+  "tag": "rust-v0.171.0-alpha.13.2",
+  "commit": "ad9d659a8491fc5169a00dcf7b7e6ca8a87adf69",
+  "rust": "1.99.1",
+  "desktopVersion": "26.1120.50957",
+  "bridgeProtocol": 1,
+  "sourceCargoLockSha256": "22addd65bdcf713e570e3e48fa852dda6f3e66cebb0682e029a606239a4fa262",
+  "normalizedCargoLockSha256": "7a2c032a804543e1152b36f7306a79c27475df7711a741d4cc33b75585d5674b"
+}

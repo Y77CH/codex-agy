@@ -4505,6 +4505,10 @@ impl ThreadRequestProcessor {
                     self.thread_watch_manager
                         .upsert_thread(&thread_id.to_string())
                         .await;
+                    // Reattach external work without a new prompt or replaying effects.
+                    if let Err(error) = codex_thread.recover_agy_turn_if_idle().await {
+                        tracing::warn!(%error, "AGY recovery was not attached");
+                    }
                     // Invoke idle work before arming subscriber-based unloading.
                     codex_thread
                         .emit_thread_idle_lifecycle_if_idle(ThreadIdleCause::Completed)
@@ -4723,6 +4727,9 @@ impl ThreadRequestProcessor {
                 self.thread_goal_processor
                     .emit_resume_goal_snapshot(thread_id)
                     .await;
+                if let Err(error) = codex_thread.recover_agy_turn_if_idle().await {
+                    tracing::warn!(%error, "AGY recovery was not attached");
+                }
                 codex_thread
                     .emit_thread_idle_lifecycle_if_idle(ThreadIdleCause::Completed)
                     .await;

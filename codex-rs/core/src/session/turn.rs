@@ -220,6 +220,10 @@ pub(crate) async fn run_turn(
     prewarmed_client_session: Option<ModelClientSession>,
     cancellation_token: CancellationToken,
 ) -> CodexResult<Option<String>> {
+    if crate::agy::is_model(&turn_context.model_info().slug) {
+        return crate::agy::run(sess, turn_context, input, cancellation_token).await;
+    }
+    crate::agy::before_gpt(&sess, &turn_context).await?;
     let model_info = turn_context.capture_current_model_info();
     if !model_info.input_modalities.contains(&InputModality::Audio)
         && input.iter().any(turn_input_has_uploaded_audio_file)

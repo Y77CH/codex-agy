@@ -262,6 +262,7 @@ pub trait ModelsManager: fmt::Debug + Send + Sync {
 
     /// Build picker-ready presets from the active catalog snapshot.
     fn build_available_models(&self, mut remote_models: Vec<ModelInfo>) -> Vec<ModelPreset> {
+        crate::agy_catalog::merge(&mut remote_models);
         remote_models.sort_by_key(|model| model.priority);
 
         let mut presets: Vec<ModelPreset> = remote_models.into_iter().map(Into::into).collect();
@@ -583,7 +584,7 @@ impl ModelsManager for OpenAiModelsManager {
                 error!("failed to refresh available models: {err}");
             }
             let state = self.remote_models.read().await;
-            state.model_catalog(self.models_for_entry(&state.entry))
+            crate::agy_catalog::merge_with_origins(state.model_catalog(self.models_for_entry(&state.entry)))
         })
     }
 
@@ -1072,14 +1073,14 @@ impl ModelsManager for StaticModelsManager {
         _http_client_factory: HttpClientFactory,
     ) -> ModelsManagerFuture<'_, Vec<CatalogModel>> {
         Box::pin(async move {
-            self.remote_models
+            crate::agy_catalog::merge_with_origins(self.remote_models
                 .iter()
                 .cloned()
                 .map(|model| CatalogModel {
                     model: model.into(),
                     origin: self.origin,
                 })
-                .collect()
+                .collect())
         })
     }
     #[tracing::instrument(skip_all, fields(model = model))]
@@ -1241,6 +1242,8 @@ fn construct_model_info(
     remote: Option<CatalogModel>,
     config: &ModelsManagerConfig,
 ) -> CatalogModel {
+    let remote = crate::agy_catalog::models().into_iter().find(|m|m.slug==model)
+        .map(|model|CatalogModel {model:model.into(),origin:ModelOrigin::ExplicitConfig}).or(remote);
     let mut resolved = remote.unwrap_or_else(|| CatalogModel {
         model: model_info::model_info_from_slug(model).into(),
         origin: ModelOrigin::Synthetic,

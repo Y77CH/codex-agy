@@ -1,0 +1,7 @@
+{
+  "upstreamTag": "rust-v0.171.0-alpha.13.2",
+  "files": {
+    "codex-code-mode-host": "45ee88c366d84bf52e835f0e7fcae3808c75f0ae28189fdb026eb5de04c72284"
+  },
+  "origin": "Unmodified helper from the matching installed ChatGPT bundle"
+}

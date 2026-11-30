@@ -476,6 +476,11 @@ impl Session {
                     .await
             }.await;
             loop {
+                if crate::agy::enabled() {
+                    if let Err(error)=crate::agy::export_history(&session,&ctx_for_finish).await {
+                        tracing::warn!("AGY history mirror unavailable after turn: {error}");
+                    }
+                }
                 // Private reviewers save their transcript together with the terminal event.
                 // Errors and cancellation retain their existing save path.
                 if (!session.is_private_guardian_reviewer().await

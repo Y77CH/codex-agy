@@ -5,6 +5,7 @@
 // the TUI or the tracing stack).
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 
+pub(crate) mod agy;
 mod apply_patch;
 mod apps;
 mod client;

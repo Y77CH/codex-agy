@@ -50,6 +50,10 @@ impl SessionTask for RegularTask {
         "session_task.turn"
     }
 
+    async fn abort(&self, session: Arc<Session>, ctx: Arc<TurnContext>) {
+        crate::agy::abort(&session, &ctx).await;
+    }
+
     async fn run(
         self: Arc<Self>,
         sess: Arc<Session>,
@@ -86,8 +90,11 @@ impl SessionTask for RegularTask {
             if preparation.is_err() {
                 return SessionStartupPrewarmResolution::Cancelled;
             }
-            sess.consume_startup_prewarm_for_regular_turn(&cancellation_token)
-                .await
+            if crate::agy::is_model(&ctx.model_info().slug) {
+                SessionStartupPrewarmResolution::Unavailable {status:"external_engine",prewarm_duration:None}
+            } else {
+                sess.consume_startup_prewarm_for_regular_turn(&cancellation_token).await
+            }
         }
         .instrument(trace_span!("regular_task.prepare_run_turn"))
         .await;

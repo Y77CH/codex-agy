@@ -47,6 +47,9 @@ use tokio::task;
 use toml::Value as TomlValue;
 use toml_edit::Item as TomlItem;
 
+#[path = "config_manager_service_agy.rs"]
+mod agy;
+
 #[path = "config_manager_service_credential_edits.rs"]
 mod credential_edits;
 #[path = "config_manager_service_model_providers.rs"]
@@ -452,6 +455,20 @@ impl ConfigManager {
                 segments.push("enabled".to_string());
             }
             parsed_segments.push(segments);
+        }
+        if let Ok(launcher) = std::env::var("CODEX_AGY_LAUNCHER") {
+            for key_path in agy::managed_repl_routes(&user_config, &launcher) {
+                let segments = writable_key_path(layers, &key_path)?;
+                if let Some(edit) = credential_provider_edits.apply(
+                    &mut user_config,
+                    &segments,
+                    None,
+                    MergeStrategy::Replace,
+                )? {
+                    config_edits.push(edit);
+                }
+                parsed_segments.push(segments);
+            }
         }
         config_edits.extend(credential_provider_edits.remapping_edits(&user_config)?);
 

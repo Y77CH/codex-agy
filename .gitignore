@@ -94,3 +94,12 @@ CHANGELOG.ignore.md
 # Python bytecode files
 __pycache__/
 *.pyc
+
+# Local Antigravity integration builds and runtime evidence
+/integrations/antigravity/.toolchain/
+/integrations/antigravity/artifacts/
+/integrations/antigravity/dist/
+/integrations/antigravity/build/
+/integrations/antigravity/.state/
+__pycache__/
+*.pyc

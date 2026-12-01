@@ -54,6 +54,51 @@ pub(crate) fn enabled() -> bool {
 pub(crate) fn is_model(model: &str) -> bool {
     matches!(model, "agy-gemini-neon" | "agy-gemini-carbon")
 }
+// Preserve raw events in bridge history; expose only the tool's actual output
+// in the native result card, rather than serializing the transport envelope.
+fn tool_title(item: &Value) -> &str {
+    item["rawInput"]["toolSummary"]
+        .as_str()
+        .or_else(|| item["args"]["toolSummary"].as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| item["name"].as_str())
+        .unwrap_or("AGY tool")
+}
+fn tool_result(item: &Value, failed: bool) -> Value {
+    let mut content = Vec::new();
+    if let Some(blocks) = item["content"].as_array() {
+        for block in blocks {
+            if block["type"] == "content" {
+                if let Some(value) = block.get("content") {
+                    content.push(value.clone());
+                }
+            } else if block["type"] == "diff" {
+                content.push(json!({"type":"text","text":format!("{}\n--- before\n{}\n+++ after\n{}",block["path"].as_str().unwrap_or(""),block["oldText"].as_str().unwrap_or(""),block["newText"].as_str().unwrap_or(""))}));
+            }
+        }
+    }
+    if content.is_empty() {
+        let output = &item["rawOutput"];
+        let text = output
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| output["output"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| {
+                if output.is_null() {
+                    if failed {
+                        "Tool failed".into()
+                    } else {
+                        "Completed".into()
+                    }
+                } else {
+                    serde_json::to_string_pretty(output).unwrap_or_default()
+                }
+            });
+        content.push(json!({"type":"text","text":text}));
+    }
+    json!({"content":content,"isError":failed})
+}
+
 fn failure(message: impl Into<String>) -> CodexErr {
     CodexErrorDetails::Fatal(message.into()).into()
 }
@@ -615,10 +660,32 @@ async fn run_inner(
     let mut text = String::new();
     let mut message_started = false;
     let mut tools: HashMap<String, Value> = HashMap::new();
+    let mut reconnect_attempts = 0;
     loop {
         let page = tokio::select! {
             _=cancel.cancelled()=>return Err(CodexErrorDetails::TurnAborted.into()),
-            page=call("events",json!({"turnId":turn_id,"after":cursor,"waitMs":25000}))=>page?,
+            page=call("events",json!({"turnId":turn_id,"after":cursor,"waitMs":25000}))=>page,
+        };
+        let page = match page {
+            Ok(page) => {
+                reconnect_attempts = 0;
+                page
+            }
+            Err(error) if reconnect_attempts < 5 => {
+                reconnect_attempts += 1;
+                sess.notify_stream_error(
+                    &ctx,
+                    format!("AGY connection interrupted. Reconnecting… ({reconnect_attempts}/5)"),
+                    error,
+                )
+                .await;
+                tokio::select! {
+                    _=cancel.cancelled()=>return Err(CodexErrorDetails::TurnAborted.into()),
+                    _=tokio::time::sleep(Duration::from_secs(reconnect_attempts))=>{},
+                }
+                continue;
+            }
+            Err(error) => return Err(error),
         };
         for event in page["data"]
             .as_array()
@@ -673,11 +740,11 @@ async fn run_inner(
                     let result = if status == "inProgress" {
                         Value::Null
                     } else {
-                        json!({"content":[{"type":"text","text":serde_json::to_string(item)?}],"isError":status=="failed"})
+                        tool_result(item, status == "failed")
                     };
                     let native: McpToolCallItem = serde_json::from_value(
                         json!({"id":format!("agy-tool-{turn_id}-{id}"),"server":"Antigravity",
-                        "tool":item["title"].as_str().unwrap_or("AGY tool"),"arguments":item["rawInput"],"status":status,"result":result}),
+                        "tool":tool_title(item),"arguments":item["rawInput"],"status":status,"result":result}),
                     )?;
                     let native = TurnItem::McpToolCall(native);
                     if first {
@@ -710,7 +777,7 @@ async fn run_inner(
                         if !matches!(item["status"].as_str(), Some("completed" | "failed")) {
                             let native: McpToolCallItem = serde_json::from_value(json!({
                                 "id":format!("agy-tool-{turn_id}-{id}"),"server":"Antigravity",
-                                "tool":item["title"].as_str().unwrap_or("AGY tool"),"arguments":item["rawInput"],
+                                "tool":tool_title(item),"arguments":item["rawInput"],
                                 "status":"failed","result":{"content":[{"type":"text","text":"The AGY turn ended without reporting this tool's final result. Its outcome is unknown."}],"isError":true}
                             }))?;
                             sess.emit_turn_item_completed(&ctx, TurnItem::McpToolCall(native))

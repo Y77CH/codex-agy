@@ -192,7 +192,35 @@ supports_websockets = false
             assert text=="fixture progress done",text
             assert any(e["method"]=="item/completed" and e["params"]["item"]["type"]=="mcpToolCall" for e in events),events
             assert any(e["method"]=="turn/plan/updated" for e in events),[e["method"] for e in events]
-            passed("native tool progress and plan projection")
+            cards=[e["params"]["item"] for e in events if e["method"]=="item/completed" and e["params"]["item"]["type"]=="mcpToolCall"]
+            assert cards[0]["tool"]=="Read fixture contents",cards
+            assert cards[0]["result"]["content"]==[{"type":"text","text":"fixture contents"}],cards
+            passed("native tool progress uses readable summaries and output without transport JSON")
+            value=await app.call("turn/start",{"threadId":root,"input":[{"type":"text","text":"NETWORK_FAILURE","text_elements":[]}]})
+            outcome,events=await finish(root,value["turn"]["id"])
+            assert outcome["status"]=="failed",outcome
+            answers=[e["params"]["item"].get("text","") for e in events if e["method"]=="item/completed" and e["params"]["item"]["type"]=="agentMessage"]
+            assert answers==["Partial progress."],answers
+            assert any(e["method"]=="error" and "lost its connection" in str(e) for e in events),events
+            passed("AGY network failure is a native error, preserving partial text without false success")
+            original_dispatch=bridge.dispatch
+            failures=0
+            async def disconnect_once(method,params):
+                nonlocal failures
+                if method=="events" and failures==0:
+                    failures+=1
+                    from codex_agy.errors import BridgeError
+                    raise BridgeError("disconnected","Disposable connection failure")
+                return await original_dispatch(method,params)
+            bridge.dispatch=disconnect_once
+            dispatches_before=bridge.store.db.execute("SELECT count(*) FROM events WHERE kind='turn.running'").fetchone()[0]
+            try:
+                text,events,_=await turn(root,"hello after reconnect")
+                assert failures==1
+                assert bridge.store.db.execute("SELECT count(*) FROM events WHERE kind='turn.running'").fetchone()[0]==dispatches_before+1
+                assert any(e["method"]=="error" and e["params"].get("willRetry") for e in events),events
+            finally:bridge.dispatch=original_dispatch
+            passed("Bridge event reconnect uses native retry status without resubmitting the prompt")
             for prompt,method in [("ASK_PERMISSION","mcpServer/elicitation/request"),("ASK_COMMAND_PERMISSION","item/commandExecution/requestApproval"),
                                   ("ASK_COMMAND_PERMISSION_NATIVE","item/commandExecution/requestApproval"),
                                   ("ASK_COMMAND_PERMISSION_CONFLICT","mcpServer/elicitation/request"),

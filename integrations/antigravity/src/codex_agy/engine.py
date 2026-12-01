@@ -15,6 +15,8 @@ from .workspace import migrate_workspace
 from .history import REFERENCE, handoff, import_items, resolve
 from .permissions import history_read_choice
 
+NETWORK_NOTICE="⚠ There was a network issue connecting to the server, please try again."
+
 PROFILES={"agy-gemini-neon":("gemini-4-neon","Gemini Neon · AGY"),
           "agy-gemini-carbon":("gemini-4-carbon","Gemini Carbon · AGY")}
 
@@ -116,7 +118,14 @@ class Session:
         if kind=="agent_message_chunk":
             content=update.get("content",{})
             if content.get("type")=="text":
-                text=content.get("text","");self.text_parts.append(text)
+                text=content.get("text","")
+                # AGY 1.5.20 reports this terminal transport error as an answer
+                # chunk followed by end_turn. Never publish it as model prose.
+                if text.strip()==NETWORK_NOTICE:
+                    self.network_failed=True
+                    await self.engine.emit(self.chat_id,self.active_turn,"network.failed",{"message":"AGY lost its connection to the model server. Retry or continue this chat; completed actions were not replayed."})
+                    return
+                self.text_parts.append(text)
                 await self.engine.emit(self.chat_id,self.active_turn,"message.delta",{"text":text})
             else:await self.engine.emit(self.chat_id,self.active_turn,"message.content",content)
         elif kind in {"tool_call","tool_call_update","plan","usage_update","config_option_update"}:
@@ -144,7 +153,7 @@ class Session:
 
     async def run(self, request):
         turn_id=request["turnId"]
-        self.active_turn=turn_id;self.text_parts=[];self.cancel_requested=False
+        self.active_turn=turn_id;self.text_parts=[];self.cancel_requested=False;self.network_failed=False
         dispatched=False
         try:
             permission=request.get("permissionMode")
@@ -179,13 +188,16 @@ class Session:
             result=await self.acp.call("session/prompt",{"sessionId":self.native_id,"prompt":prompt},timeout=None)
             stop=result.get("stopReason")
             if stop=="cancelled":status="interrupted"
+            elif self.network_failed:status="failed"
             elif stop=="end_turn":status="completed"
             else:status="failed"
             text="".join(self.text_parts)
             with self.engine.store.transaction():
                 delivered=self.engine.store.event(self.chat_id,turn_id,"answer:"+turn_id,"message",{"type":"message","role":"assistant","content":[{"type":"output_text","text":text}],"engine":"agy"})
                 self.engine.store.db.execute("UPDATE chats SET delivered_seq=? WHERE id=?",(delivered,self.chat_id))
-            self.engine.store.finish(turn_id,status,{"text":text,"stopReason":stop})
+            details={"text":text,"stopReason":stop}
+            if self.network_failed:details["error"]="AGY lost its connection to the model server. Retry or continue this chat; completed actions were not replayed."
+            self.engine.store.finish(turn_id,status,details)
         except asyncio.CancelledError:
             self.engine.store.finish(turn_id,"uncertain" if dispatched else "interrupted",{"error":"Service stopped before a confirmed backend result"})
             raise

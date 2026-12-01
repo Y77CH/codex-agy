@@ -64,8 +64,13 @@ class WorkspaceTests(unittest.TestCase):
         blob=self.snapshot(self.path)["trajectory_metadata_blob"][0][1]
         self.assertEqual([v for n,w,v,r in fields(blob) if n==7][0],self.old.as_uri().encode())
 
+    def test_agy_1_5_21_migrates_the_same_native_format(self):
+        result=self.migrate(version="1.5.21")
+        self.assertEqual(self.snapshot(result["backup"]),self.before)
+        self.assertEqual(result["nativeSessionId"],self.sid)
+
     def test_unknown_engine_version_fails_before_native_mutation(self):
-        with self.assertRaises(BridgeError) as error:self.migrate(version="1.5.21")
+        with self.assertRaises(BridgeError) as error:self.migrate(version="1.5.22")
         self.assertEqual(error.exception.code,"workspace_version")
         self.assertEqual(self.snapshot(self.path),self.before)
         self.assertFalse(self.backups.exists())

@@ -33,6 +33,16 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
                     after=event["seq"]
                     if predicate(event):return event
 
+    async def test_network_notice_is_a_failure_not_an_assistant_answer(self):
+        await self.call("turn.start",self.turn(text="NETWORK_FAILURE"))
+        done=await self.until("turn",lambda e:e["kind"]=="turn.finished")
+        self.assertEqual(done["payload"]["status"],"failed")
+        self.assertEqual(done["payload"]["text"],"Partial progress.")
+        self.assertIn("lost its connection",done["payload"]["error"])
+        replay=await self.call("turn.start",self.turn(text="NETWORK_FAILURE"))
+        self.assertFalse(replay["created"])
+        self.assertEqual(self.service.store.db.execute("SELECT count(*) FROM events WHERE kind='turn.running'").fetchone()[0],1)
+
     async def test_catalog_and_real_transport(self):
         models=await self.call("catalog",{})
         self.assertEqual(models[0]["efforts"],["low","medium","high","xhigh"])

@@ -1,4 +1,4 @@
-"""Guarded, offline workspace migration for AGY 1.5.20's saved session format.
+"""Guarded, offline workspace migration for AGY 1.5.20/1.5.21's saved session format.
 
 ACP load/resume does not change the saved command directory. Only workspace
 metadata is rewritten; every transcript table and unknown protobuf field stays
@@ -13,7 +13,7 @@ import uuid
 from .errors import BridgeError
 from .store import sync_directory
 
-SUPPORTED_VERSION = "1.5.20"
+SUPPORTED_VERSIONS = {"1.5.20", "1.5.21"}
 
 
 def varint(value):
@@ -77,8 +77,8 @@ def replace_workspace(data, old_uri, new_uri):
 
 
 def migrate_workspace(native_id, old_cwd, new_cwd, backup_root, version, *, conversations=None):
-    if version!=SUPPORTED_VERSION:
-        raise BridgeError("workspace_version", f"Workspace migration requires verified AGY {SUPPORTED_VERSION}; installed version is {version!r}")
+    if version not in SUPPORTED_VERSIONS:
+        raise BridgeError("workspace_version", f"Workspace migration requires verified AGY {', '.join(sorted(SUPPORTED_VERSIONS))}; installed version is {version!r}")
     try:
         if str(uuid.UUID(native_id))!=native_id:raise ValueError("Noncanonical UUID")
     except (ValueError,TypeError,AttributeError) as error:

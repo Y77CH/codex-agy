@@ -55,10 +55,13 @@ def prompt(request):
         images=[b for b in request["params"]["prompt"] if b.get("type")=="image"]
         data=base64.b64decode(images[0]["data"]) if images else b""
         answer="image-bytes-received" if data.startswith((b"\x89PNG",b"\xff\xd8\xff",b"RIFF")) else "image-missing:"+repr(data[:16])
+    elif "NETWORK_FAILURE" in text:
+        send({"method":"session/update","params":{"sessionId":session_id,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Partial progress."}}}})
+        answer="\n⚠ There was a network issue connecting to the server, please try again.\n"
     elif "EXERCISE_PROGRESS" in text:
         for update in [
             {"sessionUpdate":"plan","entries":[{"content":"Read fixture","status":"in_progress","priority":"medium"}]},
-            {"sessionUpdate":"tool_call","toolCallId":"fixture-read","title":"Read fixture","kind":"read","status":"in_progress","rawInput":{"path":"fixture.txt"}},
+            {"sessionUpdate":"tool_call","toolCallId":"fixture-read","title":"Read fixture","kind":"read","status":"in_progress","rawInput":{"path":"fixture.txt","toolSummary":"Read fixture contents"}},
             {"sessionUpdate":"tool_call_update","toolCallId":"fixture-read","status":"completed","content":[{"type":"content","content":{"type":"text","text":"fixture contents"}}]},
             {"sessionUpdate":"plan","entries":[{"content":"Read fixture","status":"completed","priority":"medium"}]}]:
             send({"method":"session/update","params":{"sessionId":session_id,"update":update}})

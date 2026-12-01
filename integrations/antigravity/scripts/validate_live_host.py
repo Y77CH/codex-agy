@@ -70,7 +70,7 @@ async def main(binary):
                         if event["method"]=="item/completed":
                             item=params["item"]
                             if item["type"]=="agentMessage" and item.get("phase")!="commentary":answers.append(item.get("text",""))
-                            elif item["type"] in {"mcpToolCall","commandExecution","functionCall"}:
+                            elif item["type"] in {"mcpToolCall","dynamicToolCall","commandExecution","functionCall"}:
                                 tool_count+=1;tool_names.append(str(item.get("tool") or item.get("command") or item.get("name") or ""))
                         if event["method"]=="turn/completed" and params["turn"]["id"]==target:
                             if params["turn"]["status"]!="completed":raise RuntimeError(str(params["turn"]))

@@ -55,6 +55,7 @@ def main():
         for name in ["LICENSE","NOTICE"]:
             if (REPO/name).exists():shutil.copy2(REPO/name,staging/name)
         shutil.copy2(ROOT/"README.md",staging/"README.md")
+        if (ROOT/"docs").is_dir():shutil.copytree(ROOT/"docs",staging/"docs")
         (staging/"validation").mkdir()
         for name in ["host-validation.json","live-host-validation.json","python-tests.log","rust-catalog-tests.log"]:
             shutil.copy2(ROOT/"artifacts"/name,staging/"validation"/name)

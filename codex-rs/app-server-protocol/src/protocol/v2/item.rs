@@ -1128,6 +1128,78 @@ impl From<CoreTurnItem> for ThreadItemPayload {
                     .duration
                     .and_then(|duration| i64::try_from(duration.as_millis()).ok());
 
+                // AGY records its externally executed activity in the durable
+                // MCP envelope for compatibility. It is not a connector/source.
+                // Project it here (including historical reads), not as a core
+                // DynamicToolCall start, which would request client execution.
+                if mcp.server == "Antigravity"
+                    && mcp.id.starts_with("agy-tool-")
+                    && mcp.connector_id.is_none()
+                    && mcp.plugin_id.is_none()
+                {
+                    let status = match mcp.status {
+                        codex_protocol::items::McpToolCallStatus::InProgress => {
+                            DynamicToolCallStatus::InProgress
+                        }
+                        codex_protocol::items::McpToolCallStatus::Completed => {
+                            DynamicToolCallStatus::Completed
+                        }
+                        codex_protocol::items::McpToolCallStatus::Failed => {
+                            DynamicToolCallStatus::Failed
+                        }
+                    };
+                    let success = match status {
+                        DynamicToolCallStatus::InProgress => None,
+                        DynamicToolCallStatus::Completed => Some(true),
+                        DynamicToolCallStatus::Failed => Some(false),
+                    };
+                    let content_items = mcp.result.as_ref().map(|result| {
+                        result
+                            .content
+                            .iter()
+                            .map(|block| {
+                                let value = serde_json::to_value(block).unwrap_or_default();
+                                match value["type"].as_str() {
+                                    Some("text") => DynamicToolCallOutputContentItem::InputText {
+                                        text: value["text"].as_str().unwrap_or("").to_owned(),
+                                    },
+                                    Some("image") => DynamicToolCallOutputContentItem::InputImage {
+                                        image_url: format!(
+                                            "data:{};base64,{}",
+                                            value["mimeType"].as_str().unwrap_or("image/png"),
+                                            value["data"].as_str().unwrap_or("")
+                                        ),
+                                    },
+                                    Some("audio") => DynamicToolCallOutputContentItem::InputAudio {
+                                        audio_url: format!(
+                                            "data:{};base64,{}",
+                                            value["mimeType"].as_str().unwrap_or("audio/wav"),
+                                            value["data"].as_str().unwrap_or("")
+                                        ),
+                                    },
+                                    _ => DynamicToolCallOutputContentItem::InputText {
+                                        text: value.to_string(),
+                                    },
+                                }
+                            })
+                            .collect()
+                    });
+                    return Self::DynamicToolCall {
+                        id: mcp.id,
+                        namespace: None,
+                        tool: mcp.arguments["toolSummary"]
+                            .as_str()
+                            .filter(|v| !v.trim().is_empty())
+                            .unwrap_or(&mcp.tool)
+                            .to_owned(),
+                        arguments: mcp.arguments,
+                        status,
+                        content_items,
+                        success,
+                        duration_ms,
+                    };
+                }
+
                 Self::McpToolCall {
                     id: mcp.id,
                     server: mcp.server,

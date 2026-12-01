@@ -190,12 +190,16 @@ supports_websockets = false
             passed("GPT to AGY handoff retains native messages")
             text,events,_=await turn(root,"EXERCISE_PROGRESS")
             assert text=="fixture progress done",text
-            assert any(e["method"]=="item/completed" and e["params"]["item"]["type"]=="mcpToolCall" for e in events),events
+            assert any(e["method"]=="item/completed" and e["params"]["item"]["type"]=="dynamicToolCall" for e in events),events
             assert any(e["method"]=="turn/plan/updated" for e in events),[e["method"] for e in events]
-            cards=[e["params"]["item"] for e in events if e["method"]=="item/completed" and e["params"]["item"]["type"]=="mcpToolCall"]
+            cards=[e["params"]["item"] for e in events if e["method"]=="item/completed" and e["params"]["item"]["type"]=="dynamicToolCall"]
             assert cards[0]["tool"]=="Read fixture contents",cards
-            assert cards[0]["result"]["content"]==[{"type":"text","text":"fixture contents"}],cards
-            passed("native tool progress uses readable summaries and output without transport JSON")
+            assert cards[0]["contentItems"]==[{"type":"inputText","text":"fixture contents"}],cards
+            assert not any(e["method"]=="item/tool/call" for e in events),events
+            history=(await app.call("thread/read",{"threadId":root,"includeTurns":True}))["thread"]
+            saved=[i for t in history["turns"] for i in t["items"] if i["id"].startswith("agy-tool-")]
+            assert saved and all(i["type"]=="dynamicToolCall" for i in saved),saved
+            passed("AGY activity is not an MCP source in live events or saved history and never requests client execution")
             value=await app.call("turn/start",{"threadId":root,"input":[{"type":"text","text":"NETWORK_FAILURE","text_elements":[]}]})
             outcome,events=await finish(root,value["turn"]["id"])
             assert outcome["status"]=="failed",outcome

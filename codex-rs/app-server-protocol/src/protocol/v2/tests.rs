@@ -5671,3 +5671,49 @@ fn an_undated_live_voice_item_preserves_its_wire_shape() {
     let item: ThreadRealtimeItem = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(serde_json::to_value(item).unwrap(), wire);
 }
+
+#[test]
+fn agy_activity_is_not_a_connector_source() {
+    use codex_protocol::items::{McpToolCallItem, TurnItem};
+    let base = json!({"id":"agy-tool-turn-call","server":"Antigravity","tool":"raw path title",
+        "arguments":{"toolSummary":"Read project notes"},"status":"completed",
+        "result":{"content":[{"type":"text","text":"notes"},{"type":"image","mimeType":"image/png","data":"YQ=="}],"isError":false}});
+    let project = |value| {
+        let item: McpToolCallItem = serde_json::from_value(value).unwrap();
+        serde_json::to_value(ThreadItemPayload::from(TurnItem::McpToolCall(item))).unwrap()
+    };
+    let item = project(base.clone());
+    assert_eq!(item["type"], "dynamicToolCall");
+    assert_eq!(item["tool"], "Read project notes");
+    assert!(item.get("server").is_none());
+    assert_eq!(item["contentItems"][0]["text"], "notes");
+    assert_eq!(
+        item["contentItems"][1]["imageUrl"],
+        "data:image/png;base64,YQ=="
+    );
+    for (key, value) in [
+        ("id", "ordinary-call"),
+        ("server", "actual-mcp"),
+        ("connectorId", "calendar"),
+        ("pluginId", "real-plugin"),
+    ] {
+        let mut actual = base.clone();
+        actual[key] = json!(value);
+        assert_eq!(project(actual)["type"], "mcpToolCall");
+    }
+    for status in ["inProgress", "failed"] {
+        let mut value = base.clone();
+        value["status"] = json!(status);
+        value["result"] = serde_json::Value::Null;
+        let item = project(value);
+        assert_eq!(item["status"], status);
+        assert_eq!(
+            item["success"],
+            if status == "failed" {
+                json!(false)
+            } else {
+                serde_json::Value::Null
+            }
+        );
+    }
+}
